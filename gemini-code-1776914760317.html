@@ -1,0 +1,174 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <title>生化危機：根式突圍 - 網頁終極版</title>
+    <style>
+        body { margin: 0; background: #000; display: flex; justify-content: center; align-items: center; height: 100vh; overflow: hidden; font-family: "Microsoft JhengHei", sans-serif; }
+        canvas { border: 2px solid #333; box-shadow: 0 0 20px rgba(0,0,0,0.5); cursor: crosshair; }
+        #start-btn { position: absolute; padding: 20px 40px; font-size: 24px; color: white; background: #800; border: none; cursor: pointer; border-radius: 5px; }
+        #start-btn:hover { background: #a00; }
+    </style>
+</head>
+<body>
+
+    <button id="start-btn">進入訓練系統 (點擊開始)</button>
+    <canvas id="gameCanvas" width="800" height="600"></canvas>
+
+    <script>
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+        const startBtn = document.getElementById('start-btn');
+
+        // --- 資源管理 ---
+        const assets = {
+            bg: new Image(), victory_bg: new Image(), zombie: new Image(),
+            shoot: new Audio('shoot.wav'), headshot: new Audio('headshot.wav'), bgm: new Audio('bgm.ogg')
+        };
+        assets.bg.src = 'bg.jpg';
+        assets.victory_bg.src = 'victory_bg.jpg';
+        assets.zombie.src = 'zombie_skin.png';
+        assets.bgm.loop = true;
+
+        // --- 遊戲資料 ---
+        const questions = [
+            {q: "√16 = ?", a: "4", limit: 20, exp: "16 = 4²"},
+            {q: "√18 = ?", a: "3sqrt2", limit: 20, exp: "√18 = √(9*2) = 3√2"},
+            {q: "√2 * √8 = ?", a: "4", limit: 20, exp: "√16 = 4"},
+            {q: "5√3 - 2√3 = ?", a: "3sqrt3", limit: 20, exp: "合併同類根式"},
+            {q: "√(4/9) = ?", a: "2/3", limit: 25, exp: "√(4)/√(9) = 2/3"},
+            {q: "√27 + √12 = ?", a: "5sqrt3", limit: 30, exp: "3√3 + 2√3 = 5√3"},
+            {q: "√2(√2 + √6) = ?", a: "2+2sqrt3", limit: 35, exp: "2 + √12 = 2 + 2√3"},
+            {q: "6 / √3 = ?", a: "2sqrt3", limit: 35, exp: "分母有理化：(6√3)/3 = 2√3"},
+            {q: "√50 - √18 + √8 = ?", a: "4sqrt2", limit: 40, exp: "5√2 - 3√2 + 2√2 = 4√2"},
+            {q: "(√5+√2)(√5-√2) = ?", a: "3", limit: 40, exp: "(√5)² - (√2)² = 3"},
+            {q: "(√3 + 1)^2 = ?", a: "4+2sqrt3", limit: 45, exp: "3 + 2√3 + 1 = 4+2√3"},
+            {q: "x=√2+1, 求 (x-1)^2 = ?", a: "2", limit: 45, exp: "(√2)² = 2"}
+        ];
+
+        let cur = 0, inputText = "", startTime = 0, isWin = false, isGameOver = false;
+        let flash = 0, results = [], gameStarted = false;
+
+        // --- 邏輯處理 ---
+        function checkAnswer() {
+            let userAns = inputText.trim().toLowerCase().replace(/\s/g, '');
+            let correctAns = questions[cur].a.toLowerCase().replace(/\s/g, '');
+
+            if (userAns === correctAns) {
+                assets.shoot.currentTime = 0;
+                assets.shoot.play();
+                setTimeout(() => { assets.headshot.currentTime = 0; assets.headshot.play(); }, 120);
+                
+                flash = 6;
+                results.push({q: questions[cur].q, a: questions[cur].a, exp: questions[cur].exp, ok: true});
+                
+                cur++;
+                if (cur >= questions.length) {
+                    isWin = true;
+                    // BGM 漸弱效果 (網頁簡化版)
+                    let fade = setInterval(() => { if(assets.bgm.volume > 0.1) assets.bgm.volume -= 0.1; else clearInterval(fade); }, 200);
+                } else {
+                    inputText = "";
+                    startTime = Date.now();
+                }
+            } else {
+                inputText = "";
+            }
+        }
+
+        // --- 繪圖循環 ---
+        function draw() {
+            if (!gameStarted) return;
+
+            // 1. 背景顯示
+            if (isWin) {
+                // 勝利背景提亮 40%
+                ctx.filter = 'brightness(140%)';
+                ctx.drawImage(assets.victory_bg, 0, 0, 800, 600);
+                ctx.filter = 'none';
+            } else {
+                ctx.drawImage(assets.bg, 0, 0, 800, 600);
+            }
+
+            if (isWin || isGameOver) {
+                drawSummary();
+            } else {
+                let elapsed = (Date.now() - startTime) / 1000;
+                let limit = questions[cur].limit;
+                let prog = Math.min(1.0, elapsed / limit);
+
+                if (elapsed >= limit) { isGameOver = true; assets.bgm.pause(); }
+
+                // 2. 喪屍縮放
+                let zScale = 1.0 + 7.0 * prog;
+                let zW = 70 * zScale;
+                let zH = (assets.zombie.height * (70 / assets.zombie.width)) * zScale;
+                ctx.drawImage(assets.zombie, 400 - zW/2, 300 + (70 * prog) - zH/2, zW, zH);
+
+                // 3. UI
+                ctx.fillStyle = "rgba(0, 0, 0, 0.7)";
+                ctx.fillRect(0, 400, 800, 200);
+
+                ctx.fillStyle = (limit - elapsed < 5) ? "#f00" : "#fff";
+                ctx.font = "20px Arial";
+                ctx.fillText(`QUEST ${cur+1}/12 | TIME: ${Math.max(0, Math.ceil(limit-elapsed))}s`, 50, 430);
+                
+                ctx.fillStyle = "#fff";
+                ctx.font = "35px Arial";
+                ctx.fillText(`TARGET: ${questions[cur].q}`, 50, 470);
+                
+                ctx.fillStyle = "#ff0";
+                ctx.fillText(`> ${inputText}_`, 50, 530);
+
+                // 爆頭閃光
+                if (flash > 0) {
+                    ctx.fillStyle = `rgba(200, 0, 0, ${flash * 0.1})`;
+                    ctx.fillRect(0, 0, 800, 600);
+                    flash--;
+                }
+            }
+            requestAnimationFrame(draw);
+        }
+
+        function drawSummary() {
+            ctx.fillStyle = isWin ? "rgba(0, 0, 0, 0.3)" : "rgba(0, 0, 0, 0.9)";
+            ctx.fillRect(0, 0, 800, 600);
+
+            ctx.textAlign = "center";
+            ctx.font = "60px Arial";
+            ctx.fillStyle = isWin ? "#0f0" : "#f00";
+            ctx.fillText(isWin ? "SURVIVED" : "YOU ARE DEAD", 400, 80);
+
+            ctx.textAlign = "left";
+            ctx.font = "18px Arial";
+            ctx.fillStyle = "#ff0";
+            ctx.fillText("【戰鬥總結與數學解析】", 50, 140);
+
+            results.slice(0, 10).forEach((r, i) => {
+                ctx.fillStyle = "#fff";
+                ctx.fillText(`Q${i+1}: ${r.q} 答案: ${r.a} -> ${r.exp}`, 50, 180 + i * 35);
+            });
+
+            ctx.fillStyle = "#aaa";
+            ctx.fillText("重新整理頁面以再次挑戰", 320, 570);
+        }
+
+        // --- 事件監聽 ---
+        window.addEventListener('keydown', (e) => {
+            if (isWin || isGameOver) return;
+            if (e.key === 'Enter') checkAnswer();
+            else if (e.key === 'Backspace') inputText = inputText.slice(0, -1);
+            else if (e.key.length === 1) inputText += e.key;
+        });
+
+        startBtn.addEventListener('click', () => {
+            startBtn.style.display = 'none';
+            gameStarted = true;
+            startTime = Date.now();
+            assets.bgm.play();
+            draw();
+        });
+
+    </script>
+</body>
+</html>
